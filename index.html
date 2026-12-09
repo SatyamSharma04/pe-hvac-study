@@ -46,7 +46,7 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <button id="syncStatusBtn" onclick="switchTab('settings')" class="text-xs px-3 py-1.5 rounded-full border border-slate-700 bg-slate-800 text-slate-300 hover:border-sky-500 flex items-center gap-1.5">
+        <button id="syncStatusBtn" onclick="handleSyncPillClick()" title="Click to sync with cloud" class="text-xs px-3 py-1.5 rounded-full border border-slate-700 bg-slate-800 text-slate-300 hover:border-sky-500 flex items-center gap-1.5">
           <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
           <span id="syncLabel">Local Mode</span>
         </button>
@@ -442,7 +442,7 @@
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
           <div>
             <h2 class="font-bold text-white text-base">Free Cloud Sync (Supabase)</h2>
-            <p class="text-xs text-slate-400 mt-1">Sync your study hours, graphs, error log &amp; calendar seamlessly across your laptop and phone.</p>
+            <p class="text-xs text-slate-400 mt-1">Auto-syncs every 15 seconds and whenever you switch back to this tab on your laptop or phone.</p>
           </div>
 
           <div class="space-y-3">
@@ -451,8 +451,8 @@
               <input id="sbUrl" placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono" />
             </div>
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Supabase Anon Public Key</label>
-              <input id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono" />
+              <label class="block text-xs text-slate-400 mb-1">Supabase Publishable / Anon Public Key</label>
+              <input id="sbKey" placeholder="sb_publishable_... or eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono" />
             </div>
             <button onclick="saveSupabaseConfig()" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs text-white font-medium">Connect Project</button>
           </div>
@@ -473,10 +473,11 @@
                 Signed in as <span id="authUserEmail" class="font-bold text-white"></span>
                 <div id="lastSyncText" class="text-[11px] text-emerald-300/80 mt-1">Synced</div>
               </div>
-              <div class="flex gap-2">
-                <button onclick="syncWithCloud(true)" class="flex-1 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Force Sync Now</button>
-                <button onclick="sbSignOut()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">Sign Out</button>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="syncWithCloud('pull')" class="py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Pull Latest from Cloud</button>
+                <button onclick="syncWithCloud('push')" class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold">Push This Device</button>
               </div>
+              <button onclick="sbSignOut()" class="w-full py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-400 text-xs">Sign Out</button>
             </div>
             <div id="authMsg" class="text-xs text-amber-300"></div>
           </div>
@@ -487,10 +488,10 @@
 
   <script>
     // =========================================================================
-    // OPTIONAL: Paste your Supabase keys here BEFORE uploading to Netlify/GitHub
-    // Pages so every device connects automatically without re-typing them!
+    // Your Supabase URL is pre-filled. Optionally paste your Publishable/Anon
+    // key inside DEFAULT_SUPABASE_KEY so any new device connects automatically!
     // =========================================================================
-    const DEFAULT_SUPABASE_URL = "";
+    const DEFAULT_SUPABASE_URL = "https://cwdnbuioibwlpgkqlkwo.supabase.co";
     const DEFAULT_SUPABASE_KEY = "";
 
     // =========================================================================
@@ -579,10 +580,11 @@
     function defaultState() {
       const today = isoDate();
       return {
-        updatedAt: new Date().toISOString(),
+        updatedAt: '1970-01-01T00:00:00.000Z',
+        _userEdited: false,
         settings: {
           startDate: today,
-          examDate: addDaysISO(today, 168), // Realistic 24 weeks out
+          examDate: addDaysISO(today, 168),
           targetHours: 260
         },
         sessions: [],
@@ -600,29 +602,40 @@
     let supabaseClient = null;
     let currentUser = null;
     let syncTimeout = null;
+    let isSyncing = false;
 
     function loadLocalState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return defaultState();
         const parsed = JSON.parse(raw);
-        return {
+        const merged = {
           ...defaultState(),
           ...parsed,
           settings: { ...defaultState().settings, ...(parsed.settings || {}) }
         };
+        // If this is an empty state from v1 without real user edits, reset timestamp so cloud wins
+        const isEmpty = !merged.sessions.length && !merged.errors.length && !merged.mocks.length && !merged.completedWeeks.length;
+        if (isEmpty && !merged._userEdited) {
+          merged.updatedAt = '1970-01-01T00:00:00.000Z';
+        }
+        return merged;
       } catch (e) {
         return defaultState();
       }
     }
 
     function saveState(triggerCloud = true) {
+      state._userEdited = true;
       state.updatedAt = new Date().toISOString();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       renderAll();
       if (triggerCloud && currentUser && supabaseClient) {
         clearTimeout(syncTimeout);
-        syncTimeout = setTimeout(() => pushToCloud(), 800);
+        syncTimeout = setTimeout(() => {
+          syncTimeout = null;
+          pushToCloud();
+        }, 400);
       }
     }
 
@@ -727,6 +740,14 @@
       if (tabName === 'calendar') renderCalendar();
     }
 
+    function handleSyncPillClick() {
+      if (currentUser && supabaseClient) {
+        syncWithCloud('smart');
+      } else {
+        switchTab('settings');
+      }
+    }
+
     // =========================================================================
     // CRUD ACTIONS
     // =========================================================================
@@ -775,7 +796,7 @@
         rootCause: document.getElementById('errCause').value,
         handbookRef: document.getElementById('errHandbook').value.trim(),
         notes: document.getElementById('errNotes').value.trim(),
-        stage: 0, // 0->+3d, 1->+7d, 2->+14d, 3->Mastered
+        stage: 0,
         nextReview: addDaysISO(today, 3),
         mastered: false
       });
@@ -843,7 +864,7 @@
     }
 
     // =========================================================================
-    // RENDERING: KPIs, TABLES, STUDY PLAN, CALENDAR, ERRORS, MOCKS
+    // RENDERING
     // =========================================================================
     function topicById(id) {
       return TOPICS.find(t => t.id === id) || { id, domain: 'I', name: id, diff: 'Medium' };
@@ -881,11 +902,9 @@
       const remHrs = Math.max(0, state.settings.targetHours - totalHrs);
       const reqWeekly = remHrs / weeksLeft;
 
-      // Hours in last 7 days
       const sevenAgo = addDaysISO(today, -6);
       const weekHrs = state.sessions.filter(s => s.date >= sevenAgo).reduce((a, s) => a + s.durationMin, 0) / 60;
 
-      // Accuracy & speed across sessions with problems
       const probSess = state.sessions.filter(s => s.problemsAttempted > 0);
       const totalAtt = probSess.reduce((a, s) => a + s.problemsAttempted, 0);
       const totalCor = probSess.reduce((a, s) => a + s.problemsCorrect, 0);
@@ -957,7 +976,6 @@
         const isCurrent = today >= wkStart && today <= wkEnd;
         const isDone = state.completedWeeks.includes(w.week);
 
-        // Hours logged during this week's date window
         const loggedHrs = state.sessions
           .filter(s => s.date >= wkStart && s.date <= wkEnd)
           .reduce((a, s) => a + s.durationMin, 0) / 60;
@@ -1055,7 +1073,6 @@
       const daysInMonth = new Date(year, month + 1, 0).getDate();
       const today = isoDate();
 
-      // Precompute maps
       const hrsByDay = {};
       state.sessions.forEach(s => { hrsByDay[s.date] = (hrsByDay[s.date] || 0) + s.durationMin / 60; });
 
@@ -1100,7 +1117,6 @@
       }
       document.getElementById('calendarGrid').innerHTML = html;
 
-      // Render Selected Day Details
       document.getElementById('calSelectedTitle').textContent = calSelectedISO;
       const diffDays = Math.floor((new Date(calSelectedISO + 'T12:00:00') - new Date(state.settings.startDate + 'T12:00:00')) / 86400000);
       const wkNum = Math.floor(diffDays / 7) + 1;
@@ -1125,7 +1141,7 @@
         det += `</div>`;
       }
       if (daySess.length) {
-        det += `<div><div class="font-semibold text-emerald-400 mb-1">Sessions Logged (${daySess.reduce((a,s)=>a+s.durationMin,0)/60}h)</div>`;
+        det += `<div><div class="font-semibold text-emerald-400 mb-1">Sessions Logged (${(daySess.reduce((a,s)=>a+s.durationMin,0)/60).toFixed(2)}h)</div>`;
         det += daySess.map(s => `<div class="p-2 rounded bg-slate-800/80 mb-1"><span class="font-mono text-sky-400">${s.topicId}</span> &bull; <b>${(s.durationMin/60).toFixed(2)}h</b> ${s.notes ? '— ' + escapeHTML(s.notes) : ''}</div>`).join('');
         det += `</div>`;
       }
@@ -1169,7 +1185,6 @@
 
       const stageNames = ['Review 1 (+3d)', 'Review 2 (+7d)', 'Final Check (+14d)', 'Mastered'];
       el.innerHTML = list.map(e => {
-        const t = topicById(e.topicId);
         return `<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -1243,7 +1258,6 @@
       Chart.defaults.color = '#94a3b8';
       Chart.defaults.borderColor = '#1e293b';
 
-      // 1. Exam Weight vs Study Hours %
       destroyChart('domain');
       const totalMins = state.sessions.reduce((a, s) => a + s.durationMin, 0) || 1;
       const actualPcts = DOMAINS.map(d => {
@@ -1262,7 +1276,6 @@
         options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 50, title: { display: true, text: '%' } } } }
       });
 
-      // 2. Weekly Hours vs Dynamic Target (Last 10 weeks)
       destroyChart('weekly');
       const today = isoDate();
       const examMs = new Date(state.settings.examDate + 'T12:00:00') - new Date(today + 'T12:00:00');
@@ -1289,7 +1302,6 @@
         options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Hours' } } } }
       });
 
-      // 3. Mastery Scatter (Speed vs Accuracy)
       destroyChart('mastery');
       const points = [];
       TOPICS.forEach(t => {
@@ -1347,7 +1359,6 @@
         plugins: [targetLinesPlugin]
       });
 
-      // 4. Burn-Up Chart
       destroyChart('burnup');
       const startD = new Date(state.settings.startDate + 'T12:00:00');
       const examD = new Date(state.settings.examDate + 'T12:00:00');
@@ -1379,7 +1390,7 @@
     }
 
     // =========================================================================
-    // SUPABASE CLOUD SYNC
+    // SUPABASE CLOUD SYNC (V2: AUTO-SYNC + SMART TWO-WAY)
     // =========================================================================
     function getSbConfig() {
       try {
@@ -1414,7 +1425,7 @@
         if (session?.user) {
           currentUser = session.user;
           showLoggedInUI();
-          await syncWithCloud(false);
+          await syncWithCloud('smart');
         } else {
           updateSyncBadge('Cloud Ready (Sign In)', 'bg-sky-400');
         }
@@ -1424,22 +1435,23 @@
     }
 
     async function sbSignUp() {
-      if (!supabaseClient) return setAuthMsg('Connect your Supabase URL & Anon Key first.');
+      if (!supabaseClient) return setAuthMsg('Connect your Supabase URL & Public Key first.');
       const email = document.getElementById('authEmail').value.trim();
       const password = document.getElementById('authPass').value;
       const { data, error } = await supabaseClient.auth.signUp({ email, password });
       if (error) return setAuthMsg(error.message);
       if (data.session) {
         currentUser = data.user;
+        setAuthMsg('');
         showLoggedInUI();
-        await syncWithCloud(true);
+        await syncWithCloud('smart');
       } else {
-        setAuthMsg('Account created! Check your email to confirm (or disable email confirm in Supabase Auth settings).');
+        setAuthMsg('Account created! Check your email to confirm (or disable Confirm Email in Supabase Auth).');
       }
     }
 
     async function sbSignIn() {
-      if (!supabaseClient) return setAuthMsg('Connect your Supabase URL & Anon Key first.');
+      if (!supabaseClient) return setAuthMsg('Connect your Supabase URL & Public Key first.');
       const email = document.getElementById('authEmail').value.trim();
       const password = document.getElementById('authPass').value;
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
@@ -1447,7 +1459,7 @@
       currentUser = data.user;
       setAuthMsg('');
       showLoggedInUI();
-      await syncWithCloud(false);
+      await syncWithCloud('smart');
     }
 
     async function sbSignOut() {
@@ -1464,46 +1476,80 @@
       document.getElementById('authUserEmail').textContent = currentUser.email;
     }
 
-    async function syncWithCloud(forcePush = false) {
-      if (!supabaseClient || !currentUser) return;
+    async function syncWithCloud(mode = 'smart') {
+      if (!supabaseClient || !currentUser || isSyncing) return;
+      isSyncing = true;
       updateSyncBadge('Syncing...', 'bg-sky-400 animate-pulse');
-      const { data, error } = await supabaseClient
-        .from('pe_study_data')
-        .select('data, updated_at')
-        .eq('user_id', currentUser.id)
-        .maybeSingle();
+      try {
+        if (mode === 'push') {
+          state._userEdited = true;
+          state.updatedAt = new Date().toISOString();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          await pushToCloudInternal();
+          return;
+        }
 
-      if (error) {
-        setAuthMsg('Sync error: ' + error.message);
+        const { data, error } = await supabaseClient
+          .from('pe_study_data')
+          .select('data, updated_at')
+          .eq('user_id', currentUser.id)
+          .maybeSingle();
+
+        if (error) throw error;
+
+        const remoteTime = data?.updated_at ? new Date(data.updated_at).getTime() : 0;
+        const localTime = state.updatedAt ? new Date(state.updatedAt).getTime() : 0;
+
+        if (data && data.data && (mode === 'pull' || remoteTime > localTime)) {
+          state = {
+            ...defaultState(),
+            ...data.data,
+            settings: { ...defaultState().settings, ...(data.data.settings || {}) },
+            updatedAt: data.updated_at,
+            _userEdited: true
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          renderAll();
+          updateSyncBadge('Cloud Synced', 'bg-emerald-400');
+          document.getElementById('lastSyncText').textContent = 'Pulled latest from cloud at ' + new Date().toLocaleTimeString();
+          setAuthMsg('');
+        } else if (!data || localTime > remoteTime) {
+          await pushToCloudInternal();
+        } else {
+          updateSyncBadge('Cloud Synced', 'bg-emerald-400');
+          document.getElementById('lastSyncText').textContent = 'Up to date (' + new Date().toLocaleTimeString() + ')';
+          setAuthMsg('');
+        }
+      } catch (err) {
+        setAuthMsg('Sync error: ' + (err.message || err));
         updateSyncBadge('Sync Error', 'bg-rose-500');
-        return;
-      }
-
-      const localEmpty = state.sessions.length === 0 && state.errors.length === 0 && state.mocks.length === 0;
-      if (data && data.data && !forcePush && (localEmpty || new Date(data.updated_at) > new Date(state.updatedAt))) {
-        state = { ...defaultState(), ...data.data };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        renderAll();
-        updateSyncBadge('Cloud Synced', 'bg-emerald-400');
-        document.getElementById('lastSyncText').textContent = 'Pulled from cloud at ' + new Date().toLocaleTimeString();
-      } else {
-        await pushToCloud();
+      } finally {
+        isSyncing = false;
       }
     }
 
     async function pushToCloud() {
-      if (!supabaseClient || !currentUser) return;
-      updateSyncBadge('Saving...', 'bg-sky-400');
+      if (!supabaseClient || !currentUser || isSyncing) return;
+      isSyncing = true;
+      updateSyncBadge('Saving...', 'bg-sky-400 animate-pulse');
+      try {
+        await pushToCloudInternal();
+      } catch (err) {
+        setAuthMsg('Save error: ' + (err.message || err));
+        updateSyncBadge('Sync Error', 'bg-rose-500');
+      } finally {
+        isSyncing = false;
+      }
+    }
+
+    async function pushToCloudInternal() {
       const { error } = await supabaseClient
         .from('pe_study_data')
         .upsert({ user_id: currentUser.id, data: state, updated_at: state.updatedAt }, { onConflict: 'user_id' });
-      if (error) {
-        setAuthMsg('Save error: ' + error.message);
-        updateSyncBadge('Sync Error', 'bg-rose-500');
-      } else {
-        updateSyncBadge('Cloud Synced', 'bg-emerald-400');
-        document.getElementById('lastSyncText').textContent = 'Last synced at ' + new Date().toLocaleTimeString();
-      }
+      if (error) throw error;
+      updateSyncBadge('Cloud Synced', 'bg-emerald-400');
+      document.getElementById('lastSyncText').textContent = 'Saved to cloud at ' + new Date().toLocaleTimeString();
+      setAuthMsg('');
     }
 
     function updateSyncBadge(text, dotCls) {
@@ -1514,6 +1560,17 @@
     function setAuthMsg(msg) {
       document.getElementById('authMsg').textContent = msg;
     }
+
+    // Auto-pull whenever you switch back to this tab or every 15s
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && currentUser && !syncTimeout) syncWithCloud('smart');
+    });
+    window.addEventListener('focus', () => {
+      if (currentUser && !syncTimeout) syncWithCloud('smart');
+    });
+    setInterval(() => {
+      if (!document.hidden && currentUser && !syncTimeout) syncWithCloud('smart');
+    }, 15000);
 
     // =========================================================================
     // EXPORT (.ICS & JSON) + DEMO DATA
