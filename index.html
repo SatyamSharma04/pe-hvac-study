@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PE HVAC & Refrigeration — Study Cockpit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slatebg: '#0b1120',
+            panel: '#111827',
+            card: '#1e293b',
+            accent: '#38bdf8'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background-color: #0b1120; color: #e2e8f0; font-family: Inter, system-ui, -apple-system, sans-serif; }
+    .tab-active { background: #0284c7; color: #ffffff; }
+    .tab-inactive { color: #94a3b8; }
+    .tab-inactive:hover { background: #1e293b; color: #f8fafc; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP HEADER -->
+  <header class="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 font-bold text-sm">PE</div>
+        <div>
+          <h1 class="font-bold text-white leading-tight text-sm sm:text-base">PE Mechanical: HVAC &amp; Refrigeration</h1>
+          <p class="text-xs text-slate-400">NCEES CBT Cockpit &bull; 80 Qs &bull; 6.0 min/Q Target</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="syncStatusBtn" onclick="switchTab('settings')" class="text-xs px-3 py-1.5 rounded-full border border-slate-700 bg-slate-800 text-slate-300 hover:border-sky-500 flex items-center gap-1.5">
+          <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="syncLabel">Local Mode</span>
+        </button>
+        <button onclick="exportICS()" title="Export Exam & Review Reminders to Calendar" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+          Export .ICS
+        </button>
+      </div>
+    </div>
+
+    <!-- NAV TABS -->
+    <nav class="max-w-7xl mx-auto px-4 pb-2 flex gap-1.5 overflow-x-auto">
+      <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn tab-active px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap">Dashboard &amp; Graphs</button>
+      <button onclick="switchTab('plan')" data-tab="plan" class="nav-btn tab-inactive px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap">24-Week Study Plan</button>
+      <button onclick="switchTab('calendar')" data-tab="calendar" class="nav-btn tab-inactive px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap">Calendar</button>
+      <button onclick="switchTab('errors')" data-tab="errors" class="nav-btn tab-inactive px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap">Error Log &amp; Reviews <span id="dueBadge" class="hidden ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500 text-slate-950 font-bold">0</span></button>
+      <button onclick="switchTab('mocks')" data-tab="mocks" class="nav-btn tab-inactive px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap">Mock Exams</button>
+      <button onclick="switchTab('settings')" data-tab="settings" class="nav-btn tab-inactive px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap">Cloud Sync &amp; Settings</button>
+    </nav>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+
+      <!-- Empty State Helper Banner -->
+      <div id="demoBanner" class="hidden bg-sky-950/50 border border-sky-700/50 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-sm text-sky-200">
+          <span class="font-semibold text-white">Welcome to your PE HVAC Cockpit!</span> Start the stopwatch below to log your first session, or load sample data to preview all the graphs &amp; calendar heatmaps.
+        </div>
+        <button onclick="loadDemoData()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Load Sample Preview Data</button>
+      </div>
+
+      <!-- KPI CARDS -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">Exam Countdown</div>
+          <div id="kpiDaysLeft" class="text-2xl font-bold text-white mt-1">--</div>
+          <div id="kpiExamDate" class="text-xs text-sky-400 mt-1">Target: --</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">Total Study Hours</div>
+          <div id="kpiHours" class="text-2xl font-bold text-white mt-1">0.0h</div>
+          <div class="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
+            <div id="kpiHoursBar" class="bg-sky-400 h-full transition-all" style="width:0%"></div>
+          </div>
+          <div id="kpiHoursSub" class="text-xs text-slate-400 mt-1">Goal: 260h</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">Dynamic Pace Needed</div>
+          <div id="kpiPace" class="text-2xl font-bold text-emerald-400 mt-1">-- hrs/wk</div>
+          <div id="kpiThisWeek" class="text-xs text-slate-400 mt-1">This week: 0.0h</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">Problem Speed &amp; Accuracy</div>
+          <div id="kpiAccuracy" class="text-2xl font-bold text-white mt-1">--%</div>
+          <div id="kpiSpeed" class="text-xs text-slate-400 mt-1">Avg: -- min/Q (Goal &le;6.0)</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 col-span-2 lg:col-span-1">
+          <div class="text-xs text-slate-400">Spaced Reviews Due</div>
+          <div id="kpiDue" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+          <button onclick="switchTab('errors')" class="text-xs text-sky-400 hover:underline mt-1">Open Error Log &rarr;</button>
+        </div>
+      </div>
+
+      <!-- LIVE STOPWATCH & SESSION LOGGER -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div class="lg:col-span-5 flex flex-col items-center lg:items-start border-b lg:border-b-0 lg:border-r border-slate-800 pb-4 lg:pb-0 lg:pr-5">
+          <div class="flex items-center gap-2 text-xs uppercase tracking-wider text-sky-400 font-semibold">
+            <span id="swPulse" class="w-2 h-2 rounded-full bg-slate-600"></span>
+            Live Study Stopwatch
+          </div>
+          <div id="stopwatchDisplay" class="text-4xl sm:text-5xl font-mono font-bold text-white tracking-wider my-3">00:00:00</div>
+          <div class="flex flex-wrap gap-2">
+            <button id="swStartBtn" onclick="toggleStopwatch()" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">Start</button>
+            <button onclick="resetStopwatch()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm">Reset</button>
+            <button onclick="fillManualTime()" class="px-3 py-2 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-sky-300 text-xs border border-slate-700">Use Time Below &darr;</button>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-2">Timer persists even if you close or refresh this tab.</p>
+        </div>
+
+        <form id="sessionForm" onsubmit="saveSession(event)" class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">NCEES HVAC&amp;R Topic</label>
+            <select id="sessTopic" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Date</label>
+            <input id="sessDate" type="date" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Duration (Minutes)</label>
+            <input id="sessMinutes" type="number" min="1" step="1" placeholder="e.g. 60" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Problems Attempted (optional)</label>
+            <input id="sessAttempted" type="number" min="0" placeholder="0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Problems Correct (optional)</label>
+            <input id="sessCorrect" type="number" min="0" placeholder="0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div class="sm:col-span-2 flex gap-2">
+            <input id="sessNotes" type="text" placeholder="Resource / Notes (e.g., EPG Ch 3, NCEES Practice #12-20, 5000ft psych chart)" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            <button type="submit" class="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold whitespace-nowrap">Log Session</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 4 INTERACTIVE GRAPHS -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="flex justify-between items-start mb-3">
+            <div>
+              <h2 class="font-semibold text-white text-sm">Exam Weight vs. Your Study Hours (%)</h2>
+              <p class="text-xs text-slate-400">Make sure your time matches the Oct 2025 NCEES domain weights</p>
+            </div>
+          </div>
+          <div class="h-64"><canvas id="chartDomainWeight"></canvas></div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="mb-3">
+            <h2 class="font-semibold text-white text-sm">Weekly Study Hours vs. Required Target</h2>
+            <p class="text-xs text-slate-400">Last 10 weeks compared against your dynamic weekly goal</p>
+          </div>
+          <div class="h-64"><canvas id="chartWeeklyHours"></canvas></div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="mb-3">
+            <h2 class="font-semibold text-white text-sm">Topic Readiness: Speed (min/Q) vs. Accuracy (%)</h2>
+            <p class="text-xs text-slate-400">Sweet spot = Top-Left (&le; 6.0 min/Q &amp; &ge; 75% accuracy)</p>
+          </div>
+          <div class="h-64"><canvas id="chartMastery"></canvas></div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="mb-3">
+            <h2 class="font-semibold text-white text-sm">Cumulative Burn-Up vs. Ideal Study Pace</h2>
+            <p class="text-xs text-slate-400">Stay on or above the dashed line to hit your hour goal smoothly</p>
+          </div>
+          <div class="h-64"><canvas id="chartBurnup"></canvas></div>
+        </div>
+      </div>
+
+      <!-- RECENT SESSIONS -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h2 class="font-semibold text-white text-sm mb-3">Recent Study Sessions</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 pr-3">Date</th>
+                <th class="py-2 pr-3">Topic</th>
+                <th class="py-2 pr-3">Time</th>
+                <th class="py-2 pr-3">Problems</th>
+                <th class="py-2 pr-3">Pace</th>
+                <th class="py-2 pr-3">Notes</th>
+                <th class="py-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="recentSessionsBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 24-WEEK STUDY PLAN ==================== -->
+    <section id="tab-plan" class="tab-panel hidden space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-white">Structured 24-Week PE HVAC &amp; Refrigeration Study Plan</h2>
+          <p class="text-xs text-slate-400 mt-1">Built on the official NCEES CBT specs (effective Oct 2025). Dates auto-adjust from your Start Date in Settings.</p>
+        </div>
+        <div class="text-right">
+          <div id="planProgressText" class="text-sm font-bold text-sky-400">0 / 24 Weeks Completed</div>
+          <div class="w-48 bg-slate-800 h-2 rounded-full mt-1 overflow-hidden">
+            <div id="planProgressBar" class="bg-emerald-400 h-full transition-all" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hard Topics Callout -->
+      <div class="bg-rose-950/30 border border-rose-800/50 rounded-2xl p-4">
+        <h3 class="text-xs uppercase tracking-wider font-bold text-rose-400 mb-2">High-Difficulty / High-Trap Topics Highlighted in This Plan</h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-300">
+          <div class="bg-slate-900/70 rounded-lg p-3 border border-slate-800">
+            <span class="font-semibold text-white">1. Elevation Psychrometrics (1B/1C):</span> Watch for 5,000-ft elevation &amp; low-temp charts. Standard sea-level shortcuts (1.08 &times; CFM &times; &Delta;T) fail at altitude!
+          </div>
+          <div class="bg-slate-900/70 rounded-lg p-3 border border-slate-800">
+            <span class="font-semibold text-white">2. Equipment &amp; Cycles (3A/3D/3E/2E):</span> Cooling tower makeup/blowdown, NPSHa vs. NPSHr cavitation, and refrigeration P-h superheat/subcooling carry massive weight.
+          </div>
+          <div class="bg-slate-900/70 rounded-lg p-3 border border-slate-800">
+            <span class="font-semibold text-white">3. Steam, Fuel Gas &amp; Acoustics (2C/4B):</span> Flash steam traps, updated IFGC fuel gas equations (Handbook v2.1), and logarithmic dB addition trip up candidates who skip them.
+          </div>
+        </div>
+      </div>
+
+      <!-- Weekly Cards Container -->
+      <div id="studyPlanContainer" class="space-y-4"></div>
+
+      <!-- Official Syllabus Coverage Matrix -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h3 class="font-bold text-white text-sm mb-3">NCEES 19-Subtopic Syllabus Coverage Matrix</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 pr-3">Code</th>
+                <th class="py-2 pr-3">NCEES Subtopic</th>
+                <th class="py-2 pr-3">Difficulty</th>
+                <th class="py-2 pr-3">Hours</th>
+                <th class="py-2 pr-3">Problems</th>
+                <th class="py-2 pr-3">Accuracy</th>
+                <th class="py-2 pr-3">Avg Pace</th>
+                <th class="py-2 text-right">Quick Study</th>
+              </tr>
+            </thead>
+            <tbody id="syllabusMatrixBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CALENDAR ==================== -->
+    <section id="tab-calendar" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h2 id="calMonthTitle" class="text-lg font-bold text-white">Month Year</h2>
+            <div class="flex gap-2">
+              <button onclick="changeMonth(-1)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">&larr; Prev</button>
+              <button onclick="goToday()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-400">Today</button>
+              <button onclick="changeMonth(1)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Next &rarr;</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-slate-400 mb-2">
+            <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+          </div>
+          <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+
+          <div class="flex flex-wrap gap-4 mt-4 pt-3 border-t border-slate-800 text-[11px] text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500/40 border border-emerald-400"></span> Studied</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Review Due</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Plan Week Start</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Target Exam Date</span>
+          </div>
+        </div>
+
+        <!-- Selected Day Inspector -->
+        <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+          <div>
+            <h3 id="calSelectedTitle" class="font-bold text-white text-base">Select a Date</h3>
+            <div id="calSelectedPlan" class="mt-2 text-xs text-sky-300 bg-sky-950/50 border border-sky-800/50 rounded-lg p-2.5 hidden"></div>
+            <div id="calSelectedDetails" class="mt-4 space-y-3 text-xs"></div>
+          </div>
+          <button onclick="quickLogSelectedDate()" class="mt-5 w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">
+            + Log Study Session for This Date
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: ERROR LOG & SPACED REPETITION ==================== -->
+    <section id="tab-errors" class="tab-panel hidden space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h2 class="font-bold text-white text-base mb-1">Log Missed Problem &amp; NCEES Handbook Reference</h2>
+        <p class="text-xs text-slate-400 mb-4">Auto-schedules spaced-repetition reviews (+3d &rarr; +7d &rarr; +14d &rarr; Mastered) and builds your personal Handbook Ctrl+F cheat sheet.</p>
+
+        <form onsubmit="addErrorItem(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">Topic</label>
+            <select id="errTopic" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Source / Problem #</label>
+            <input id="errSource" required placeholder="e.g., NCEES Practice #34" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Root Cause</label>
+            <select id="errCause" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+              <option>Conceptual Gap</option>
+              <option>Unit Conversion / USCS</option>
+              <option>Handbook Lookup / Keyword</option>
+              <option>Psychrometric / Chart Reading</option>
+              <option>Math / Careless Mistake</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">Exact NCEES Handbook Section / Ctrl+F Keyword</label>
+            <input id="errHandbook" placeholder='e.g., Sec 9.2.4 Cooling Tower Blowdown — search "cycles of concentration"' class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div class="sm:col-span-2 flex gap-2 items-end">
+            <div class="flex-1">
+              <label class="block text-xs text-slate-400 mb-1">Key Takeaway / Fix</label>
+              <input id="errNotes" required placeholder="e.g., Remember to adjust 1.08 factor using air density ratio at 5,000 ft" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold whitespace-nowrap">Add Error</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Filter & Search Handbook Cheat Sheet -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex gap-2">
+          <button onclick="setErrorFilter('due')" id="ef-due" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950">Due Today</button>
+          <button onclick="setErrorFilter('active')" id="ef-active" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300">All Active</button>
+          <button onclick="setErrorFilter('mastered')" id="ef-mastered" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300">Mastered</button>
+        </div>
+        <input id="errSearch" oninput="renderErrors()" type="text" placeholder="Search Handbook keywords, topics, notes..." class="w-full sm:w-72 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white" />
+      </div>
+
+      <div id="errorListContainer" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== TAB 5: MOCK EXAMS ==================== -->
+    <section id="tab-mocks" class="tab-panel hidden space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h2 class="font-bold text-white text-base mb-1">Full-Length &amp; Half-Length CBT Mock Exam Tracker</h2>
+        <p class="text-xs text-slate-400 mb-4">Simulate the real 8-hour (40 AM + 40 PM) exam using only the NCEES Reference Handbook PDF. Target &ge; 75% consistently.</p>
+
+        <form onsubmit="addMockExam(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+          <div class="lg:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">Exam Name</label>
+            <input id="mockName" required placeholder="e.g., Official NCEES Practice Exam" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Date</label>
+            <input id="mockDate" type="date" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">AM Score (out of 40)</label>
+            <input id="mockAm" type="number" min="0" max="40" required placeholder="30" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">PM Score (out of 40)</label>
+            <input id="mockPm" type="number" min="0" max="40" required placeholder="28" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Total Hours Used</label>
+            <input id="mockHours" type="number" step="0.25" min="1" max="10" required placeholder="7.5" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div class="sm:col-span-2 lg:col-span-6 flex gap-2">
+            <input id="mockNotes" placeholder="Stamina / pacing notes (e.g., ran low on time in PM refrigeration section)" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            <button type="submit" class="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold">Log Mock Exam</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="mockListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- ==================== TAB 6: CLOUD SYNC & SETTINGS ==================== -->
+    <section id="tab-settings" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Study Goals -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h2 class="font-bold text-white text-base">Study Goals &amp; Schedule</h2>
+          <form onsubmit="saveSettings(event)" class="space-y-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Study Plan Start Date</label>
+              <input id="setStartDate" type="date" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Target Exam Date (Edit Anytime)</label>
+              <input id="setExamDate" type="date" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Total Target Study Hours (Recommended: 250–300h)</label>
+              <input id="setTargetHours" type="number" min="50" max="600" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            </div>
+            <button type="submit" class="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold">Save Goals</button>
+          </form>
+
+          <div class="pt-4 border-t border-slate-800 space-y-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Local Backup &amp; Tools</h3>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">Download JSON Backup</button>
+              <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 cursor-pointer">
+                Import JSON
+                <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+              </label>
+              <button onclick="loadDemoData()" class="px-3 py-1.5 rounded-lg bg-sky-900/50 hover:bg-sky-800/60 text-xs text-sky-300 border border-sky-700/50">Load Sample Data</button>
+              <button onclick="clearAllData()" class="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-xs text-rose-300 border border-rose-800">Reset All Data</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Free Supabase Cloud Sync -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 class="font-bold text-white text-base">Free Cloud Sync (Supabase)</h2>
+            <p class="text-xs text-slate-400 mt-1">Sync your study hours, graphs, error log &amp; calendar seamlessly across your laptop and phone.</p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Supabase Project URL</label>
+              <input id="sbUrl" placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Supabase Anon Public Key</label>
+              <input id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono" />
+            </div>
+            <button onclick="saveSupabaseConfig()" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs text-white font-medium">Connect Project</button>
+          </div>
+
+          <div id="authBox" class="pt-4 border-t border-slate-800 space-y-3">
+            <div id="authLoggedOut" class="space-y-2">
+              <div class="text-xs font-semibold text-slate-300">Account Sign In / Sign Up</div>
+              <input id="authEmail" type="email" placeholder="you@email.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <input id="authPass" type="password" placeholder="Password (min 6 chars)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <div class="flex gap-2">
+                <button onclick="sbSignIn()" class="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Sign In</button>
+                <button onclick="sbSignUp()" class="flex-1 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Create Account</button>
+              </div>
+            </div>
+
+            <div id="authLoggedIn" class="hidden space-y-2">
+              <div class="p-3 rounded-lg bg-emerald-950/50 border border-emerald-700/50 text-xs text-emerald-200">
+                Signed in as <span id="authUserEmail" class="font-bold text-white"></span>
+                <div id="lastSyncText" class="text-[11px] text-emerald-300/80 mt-1">Synced</div>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="syncWithCloud(true)" class="flex-1 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Force Sync Now</button>
+                <button onclick="sbSignOut()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">Sign Out</button>
+              </div>
+            </div>
+            <div id="authMsg" class="text-xs text-amber-300"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // OPTIONAL: Paste your Supabase keys here BEFORE uploading to Netlify/GitHub
+    // Pages so every device connects automatically without re-typing them!
+    // =========================================================================
+    const DEFAULT_SUPABASE_URL = "";
+    const DEFAULT_SUPABASE_KEY = "";
+
+    // =========================================================================
+    // OFFICIAL NCEES PE MECHANICAL: HVAC & REFRIGERATION SPECS (OCT 2025+)
+    // =========================================================================
+    const DOMAINS = [
+      { id: 'I',   name: 'I. Loads & Psychrometrics',      qRange: '18–27 Qs', weightPct: 26, color: '#38bdf8' },
+      { id: 'II',  name: 'II. Distribution & Systems',     qRange: '20–30 Qs', weightPct: 29, color: '#a78bfa' },
+      { id: 'III', name: 'III. Equipment & Components',    qRange: '24–36 Qs', weightPct: 34, color: '#34d399' },
+      { id: 'IV',  name: 'IV. Supportive Knowledge',       qRange: '8–12 Qs',  weightPct: 11, color: '#fbbf24' }
+    ];
+
+    const TOPICS = [
+      { id: '1A', domain: 'I',   name: 'Heating/Cooling Loads', diff: 'Hard', tip: 'Practice CLTD/RTS cooling loads, infiltration/ventilation loads, and envelope R-value assemblies.' },
+      { id: '1B', domain: 'I',   name: 'Heating/Cooling Processes (Sea Level, 5,000-ft, Low Temp)', diff: 'Hard', tip: 'Watch altitude! At 5,000 ft air density drops (~0.062 lb/ft³); use mass flow (lbm/hr) instead of 1.08×CFM.' },
+      { id: '1C', domain: 'I',   name: 'Humidification/Dehumidification Processes', diff: 'Hard', tip: 'Master SHR protractor, apparatus dew point (ADP), adiabatic mixing, and coil bypass factor.' },
+      { id: '2A', domain: 'II',  name: 'Air Distribution Systems & Ductwork', diff: 'Medium', tip: 'Equal friction vs. static regain, rectangular equivalent diameter, fitting K-factors & terminal devices.' },
+      { id: '2B', domain: 'II',  name: 'Air Quality & Ventilation (Filtration, Dilution, Mixing)', diff: 'Medium', tip: 'ASHRAE 62.1 breathing zone outdoor airflow (Vbz), multi-zone ventilation efficiency (Ev), MERV filtration.' },
+      { id: '2C', domain: 'II',  name: 'Fluid Distribution & Piping (Hydronic, Oil, Gas, Steam)', diff: 'Hard', tip: 'High-trap area: flash steam %, condensate sizing, Darcy-Weisbach/Hazen-Williams, & IFGC fuel gas equations.' },
+      { id: '2D', domain: 'II',  name: 'Control Concepts (Valves, Dampers, Sensors, PID, Reset)', diff: 'Medium', tip: 'Control valve Cv & valve authority, equal-percentage vs. linear trim, outdoor air reset & PID loop logic.' },
+      { id: '2E', domain: 'II',  name: 'Refrigeration & Refrigeration Systems (P-h, Food Storage)', diff: 'Hard', tip: 'Master P-h charts (superheat, subcooling, isentropic compressor efficiency), product pull-down loads & ASHRAE 15.' },
+      { id: '3A', domain: 'III', name: 'Cooling Towers & Fluid Coolers', diff: 'Hard', tip: 'Approach, range, effectiveness, evaporation rate, drift, blowdown, and cycles of concentration.' },
+      { id: '3B', domain: 'III', name: 'Boilers & Furnaces (Efficiencies, Fuels, Combustion)', diff: 'Hard', tip: 'Combustion stoichiometry, theoretical vs. excess air, HHV vs. LHV, stack losses & boiler horsepower.' },
+      { id: '3C', domain: 'III', name: 'Heat Exchangers (Shell & Tube, Plate & Frame)', diff: 'Medium', tip: 'LMTD with correction factor F vs. ε-NTU method, counterflow vs. parallel flow, and fouling resistances.' },
+      { id: '3D', domain: 'III', name: 'Condensers/Evaporators (Chillers, VRF, Heat Pumps, TES)', diff: 'Hard', tip: 'Chiller kW/ton, COP/EER/IPLV, heat pump balance point, VRF heat recovery, and ice/chilled-water storage.' },
+      { id: '3E', domain: 'III', name: 'Pumps, Compressors & Fans (Laws, Curves, NPSH, Cavitation)', diff: 'Hard', tip: 'Pump/fan affinity laws, series vs. parallel operation, system curves, brake HP, and NPSHa vs. NPSHr.' },
+      { id: '3F', domain: 'III', name: 'Cooling & Heating Coils', diff: 'Hard', tip: 'Coupled air-side (enthalpy) and water-side (500×GPM×ΔT) energy balances, glycol derating & coil rows.' },
+      { id: '3G', domain: 'III', name: 'Energy Recovery (Enthalpy Wheels, Heat Pipes, Run-Around)', diff: 'Medium', tip: 'Sensible, latent, and total effectiveness equations; frost control and exhaust air transfer ratio.' },
+      { id: '4A', domain: 'IV',  name: 'Codes & Standards', diff: 'Easy', tip: 'Know where ASHRAE 62.1, 90.1, 15, IMC, and safety tables live in the NCEES Handbook.' },
+      { id: '4B', domain: 'IV',  name: 'Acoustics & Vibration Control', diff: 'Hard', tip: 'Unfamiliar for many MEs: decibel addition/subtraction, octave bands, NC curves, static deflection & isolation.' },
+      { id: '4C', domain: 'IV',  name: 'Economic Analysis', diff: 'Easy', tip: 'High-ROI points! Present worth, annual worth, payback, energy savings & interest factor tables.' },
+      { id: '4D', domain: 'IV',  name: 'Electrical Concepts (Power, Motors, Heat Output, Amps)', diff: 'Easy', tip: '3-phase power (√3·V·I·PF), motor efficiency, VFD part-load savings, and motor heat gain to airstream.' }
+    ];
+
+    const STUDY_PLAN = [
+      { week: 1,  phase: 'Phase 1: Loads & Psychrometrics Foundation', targetHrs: 10, topics: ['1B'], title: 'Handbook Orientation + Heating/Cooling Processes (Sea Level & 5,000-ft)', focus: 'Download NCEES PE Mechanical Reference Handbook PDF. Drill sensible/latent equations and altitude air-density corrections.', hard: true },
+      { week: 2,  phase: 'Phase 1: Loads & Psychrometrics Foundation', targetHrs: 11, topics: ['1C'], title: 'Humidification, Dehumidification & Air Mixing', focus: 'Master plotting processes on both sea-level and 5,000-ft psych charts, SHR lines, and coil bypass factors.', hard: true },
+      { week: 3,  phase: 'Phase 1: Loads & Psychrometrics Foundation', targetHrs: 11, topics: ['1A'], title: 'Heating & Cooling Load Calculations', focus: 'Envelope conduction (U/R-values), fenestration SHGC, internal gains (people/lights/motors), and infiltration.', hard: true },
+      { week: 4,  phase: 'Phase 1: Loads & Psychrometrics Foundation', targetHrs: 11, topics: ['1A','1B','1C'], title: 'Domain I Timed Speed Drills', focus: 'Solve 25–30 mixed Loads & Psychrometrics problems targeting ≤ 6 min/question. Log every miss in Error Log.', hard: false },
+      { week: 5,  phase: 'Phase 1: Loads & Psychrometrics Foundation', targetHrs: 10, topics: ['1A','1B','1C'], title: 'Domain I Mini-Mock & Error Cleanup', focus: 'Take a 20-question timed Domain I quiz (2 hrs). Clear all pending spaced-repetition reviews.', hard: false },
+
+      { week: 6,  phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 11, topics: ['3E'], title: 'Pumps, Compressors & Fans — Curves, Laws & NPSH', focus: 'Affinity laws, parallel/series curves, pump BHP, fan static vs. total pressure, and NPSHa cavitation checks.', hard: true },
+      { week: 7,  phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 11, topics: ['3C','3F'], title: 'Heat Exchangers & Cooling/Heating Coils', focus: 'LMTD + F-factor, ε-NTU, fouling factors, and coupled air-to-water coil heat balances (including glycol).', hard: true },
+      { week: 8,  phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 11, topics: ['3A'], title: 'Cooling Towers & Fluid Coolers', focus: 'Range, approach, wet-bulb depression, makeup water, evaporation, drift, and cycles of concentration.', hard: true },
+      { week: 9,  phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 11, topics: ['3B'], title: 'Boilers, Furnaces & Combustion Analysis', focus: 'Stoichiometric vs. excess air, natural gas/fuel oil combustion, boiler efficiency, and flue losses.', hard: true },
+      { week: 10, phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 12, topics: ['3D'], title: 'Chillers, Heat Pumps, VRF & Thermal Energy Storage', focus: 'COP/EER/kW-per-ton conversions, IPLV weighting, heat pump balance points, and ice/water storage sizing.', hard: true },
+      { week: 11, phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 10, topics: ['3G'], title: 'Energy Recovery Systems', focus: 'Enthalpy wheels, heat pipes, and run-around glycol loops — sensible, latent & total effectiveness.', hard: false },
+      { week: 12, phase: 'Phase 2: HVAC Equipment & Components (34% — Biggest Domain!)', targetHrs: 12, topics: ['3A','3B','3C','3D','3E','3F','3G'], title: 'Domain III Mega-Drill & Timed Quiz', focus: '30-question timed drill across all Equipment topics (3 hrs). Review Dashboard Accuracy vs. Speed chart.', hard: false },
+
+      { week: 13, phase: 'Phase 3: Distribution, Piping, Controls & Refrigeration', targetHrs: 12, topics: ['2E'], title: 'Refrigeration Cycles & P-h Diagrams', focus: 'Vapor-compression cycle states, compressor isentropic efficiency, subcooling, superheat, and refrigerant tables.', hard: true },
+      { week: 14, phase: 'Phase 3: Distribution, Piping, Controls & Refrigeration', targetHrs: 11, topics: ['2E'], title: 'Applied Refrigeration (Food Storage & Multi-Stage)', focus: 'Product respiration/freezing/pull-down loads, cascade/multi-stage cycles, and machinery room safety.', hard: true },
+      { week: 15, phase: 'Phase 3: Distribution, Piping, Controls & Refrigeration', targetHrs: 12, topics: ['2C'], title: 'Hydronic, Fuel Gas & Steam/Condensate Piping', focus: 'Pipe head loss, expansion tanks, steam traps/flash steam %, and updated IFGC fuel gas sizing equations.', hard: true },
+      { week: 16, phase: 'Phase 3: Distribution, Piping, Controls & Refrigeration', targetHrs: 10, topics: ['2A'], title: 'Air Distribution Systems & Ductwork', focus: 'Duct friction chart, equivalent round diameter, velocity pressure fitting losses, and diffuser throw/NC.', hard: false },
+      { week: 17, phase: 'Phase 3: Distribution, Piping, Controls & Refrigeration', targetHrs: 10, topics: ['2B','2D'], title: 'Ventilation (IAQ) & Control Concepts', focus: 'ASHRAE 62.1 dilution/mixing calculations, valve Cv sizing, valve authority, dampers, and PID/reset controls.', hard: false },
+      { week: 18, phase: 'Phase 3: Distribution, Piping, Controls & Refrigeration', targetHrs: 12, topics: ['2A','2B','2C','2D','2E'], title: 'Mid-Point 4-Hour Half-Mock Exam (40 Qs)', focus: 'Simulate a 4-hour CBT session across Domains I–III. Log score in Mock Exams tab and dissect weak spots.', hard: false },
+
+      { week: 19, phase: 'Phase 4: Supportive Knowledge (High-ROI Points)', targetHrs: 11, topics: ['4B','4A'], title: 'Acoustics, Vibration Control & Codes/Standards', focus: 'Practice logarithmic dB addition, sound power vs. pressure, vibration transmissibility & isolation deflection.', hard: true },
+      { week: 20, phase: 'Phase 4: Supportive Knowledge (High-ROI Points)', targetHrs: 10, topics: ['4C','4D'], title: 'Engineering Economics & Electrical Concepts', focus: 'Easy exam points! Lock down PW/AW/IRR tables, 3-phase motor kW/amps/PF, and VFD affinity savings.', hard: false },
+
+      { week: 21, phase: 'Phase 5: Full-Length Simulations & Peak Readiness', targetHrs: 14, topics: ['1A','2C','2E','3E'], title: 'Full 8-Hour Mock Exam #1 (Official NCEES Practice Exam)', focus: 'Strict exam-day rules: 4h AM + 50m break + 4h PM, PDF Handbook only. Log AM/PM stamina in Mock Exams tab.', hard: true },
+      { week: 22, phase: 'Phase 5: Full-Length Simulations & Peak Readiness', targetHrs: 12, topics: ['1C','3A','3D','4B'], title: 'Surgical Weak-Topic Repair Week', focus: 'Use your Dashboard scatter plot to attack every topic below 75% accuracy or slower than 6.0 min/problem.', hard: false },
+      { week: 23, phase: 'Phase 5: Full-Length Simulations & Peak Readiness', targetHrs: 14, topics: ['2A','2E','3C','3F'], title: 'Full 8-Hour Mock Exam #2 + Post-Mortem', focus: 'Second full 80-question timed simulation. Practice flagging hard problems and keeping a clean 6-min pace.', hard: true },
+      { week: 24, phase: 'Phase 5: Full-Length Simulations & Peak Readiness', targetHrs: 6,  topics: ['4A','4C','4D'], title: 'Handbook Ctrl+F Drill, Error Sweep & Taper', focus: 'Review your Error Log Handbook Cheat Sheet, rest 48 hours before exam day, check NCEES calculator & ID!', hard: false }
+    ];
+
+    // =========================================================================
+    // STATE MANAGEMENT
+    // =========================================================================
+    const STORAGE_KEY = 'pe_hvac_cockpit_v1';
+    const SW_KEY = 'pe_hvac_stopwatch_v1';
+    const SB_CFG_KEY = 'pe_hvac_sb_cfg_v1';
+
+    function isoDate(d = new Date()) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function addDaysISO(baseIso, days) {
+      const d = new Date(baseIso + 'T12:00:00');
+      d.setDate(d.getDate() + days);
+      return isoDate(d);
+    }
+
+    function defaultState() {
+      const today = isoDate();
+      return {
+        updatedAt: new Date().toISOString(),
+        settings: {
+          startDate: today,
+          examDate: addDaysISO(today, 168), // Realistic 24 weeks out
+          targetHours: 260
+        },
+        sessions: [],
+        errors: [],
+        mocks: [],
+        completedWeeks: []
+      };
+    }
+
+    let state = loadLocalState();
+    let charts = {};
+    let calViewDate = new Date();
+    let calSelectedISO = isoDate();
+    let errorFilter = 'due';
+    let supabaseClient = null;
+    let currentUser = null;
+    let syncTimeout = null;
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        return {
+          ...defaultState(),
+          ...parsed,
+          settings: { ...defaultState().settings, ...(parsed.settings || {}) }
+        };
+      } catch (e) {
+        return defaultState();
+      }
+    }
+
+    function saveState(triggerCloud = true) {
+      state.updatedAt = new Date().toISOString();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      renderAll();
+      if (triggerCloud && currentUser && supabaseClient) {
+        clearTimeout(syncTimeout);
+        syncTimeout = setTimeout(() => pushToCloud(), 800);
+      }
+    }
+
+    // =========================================================================
+    // STOPWATCH (PERSISTENT ACROSS RELOADS)
+    // =========================================================================
+    let swInterval = null;
+    let swState = { running: false, startedAt: null, elapsedMs: 0 };
+
+    function loadStopwatch() {
+      try {
+        const raw = localStorage.getItem(SW_KEY);
+        if (raw) swState = JSON.parse(raw);
+      } catch (e) {}
+      updateStopwatchUI();
+      if (swState.running) startStopwatchInterval();
+    }
+
+    function saveStopwatch() {
+      localStorage.setItem(SW_KEY, JSON.stringify(swState));
+    }
+
+    function getSwMs() {
+      return swState.elapsedMs + (swState.running && swState.startedAt ? (Date.now() - swState.startedAt) : 0);
+    }
+
+    function formatHMS(ms) {
+      const totalSec = Math.floor(ms / 1000);
+      const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function startStopwatchInterval() {
+      clearInterval(swInterval);
+      swInterval = setInterval(updateStopwatchUI, 250);
+    }
+
+    function updateStopwatchUI() {
+      document.getElementById('stopwatchDisplay').textContent = formatHMS(getSwMs());
+      const btn = document.getElementById('swStartBtn');
+      const pulse = document.getElementById('swPulse');
+      if (swState.running) {
+        btn.textContent = 'Pause';
+        btn.className = 'px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold';
+        pulse.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+      } else {
+        btn.textContent = swState.elapsedMs > 0 ? 'Resume' : 'Start';
+        btn.className = 'px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold';
+        pulse.className = 'w-2 h-2 rounded-full bg-slate-600';
+      }
+    }
+
+    function toggleStopwatch() {
+      if (swState.running) {
+        swState.elapsedMs = getSwMs();
+        swState.running = false;
+        swState.startedAt = null;
+        clearInterval(swInterval);
+      } else {
+        swState.running = true;
+        swState.startedAt = Date.now();
+        startStopwatchInterval();
+      }
+      saveStopwatch();
+      updateStopwatchUI();
+    }
+
+    function resetStopwatch() {
+      swState = { running: false, startedAt: null, elapsedMs: 0 };
+      clearInterval(swInterval);
+      saveStopwatch();
+      updateStopwatchUI();
+    }
+
+    function fillManualTime() {
+      const mins = Math.max(1, Math.round(getSwMs() / 60000));
+      document.getElementById('sessMinutes').value = mins;
+      if (swState.running) toggleStopwatch();
+    }
+
+    function startStudyingTopic(topicId) {
+      document.getElementById('sessTopic').value = topicId;
+      switchTab('dashboard');
+      if (!swState.running) toggleStopwatch();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // =========================================================================
+    // NAVIGATION
+    // =========================================================================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const active = b.dataset.tab === tabName;
+        b.classList.toggle('tab-active', active);
+        b.classList.toggle('tab-inactive', !active);
+      });
+      if (tabName === 'dashboard') renderCharts();
+      if (tabName === 'calendar') renderCalendar();
+    }
+
+    // =========================================================================
+    // CRUD ACTIONS
+    // =========================================================================
+    function saveSession(e) {
+      e.preventDefault();
+      const attempted = parseInt(document.getElementById('sessAttempted').value || '0', 10);
+      const correct = Math.min(attempted, parseInt(document.getElementById('sessCorrect').value || '0', 10));
+      state.sessions.unshift({
+        id: 's_' + Date.now(),
+        date: document.getElementById('sessDate').value,
+        topicId: document.getElementById('sessTopic').value,
+        durationMin: parseInt(document.getElementById('sessMinutes').value, 10),
+        problemsAttempted: attempted,
+        problemsCorrect: correct,
+        notes: document.getElementById('sessNotes').value.trim()
+      });
+      document.getElementById('sessMinutes').value = '';
+      document.getElementById('sessAttempted').value = '';
+      document.getElementById('sessCorrect').value = '';
+      document.getElementById('sessNotes').value = '';
+      resetStopwatch();
+      saveState();
+    }
+
+    function deleteSession(id) {
+      if (!confirm('Delete this study session?')) return;
+      state.sessions = state.sessions.filter(s => s.id !== id);
+      saveState();
+    }
+
+    function toggleWeekComplete(weekNum) {
+      const idx = state.completedWeeks.indexOf(weekNum);
+      if (idx >= 0) state.completedWeeks.splice(idx, 1);
+      else state.completedWeeks.push(weekNum);
+      saveState();
+    }
+
+    function addErrorItem(e) {
+      e.preventDefault();
+      const today = isoDate();
+      state.errors.unshift({
+        id: 'e_' + Date.now(),
+        date: today,
+        topicId: document.getElementById('errTopic').value,
+        source: document.getElementById('errSource').value.trim(),
+        rootCause: document.getElementById('errCause').value,
+        handbookRef: document.getElementById('errHandbook').value.trim(),
+        notes: document.getElementById('errNotes').value.trim(),
+        stage: 0, // 0->+3d, 1->+7d, 2->+14d, 3->Mastered
+        nextReview: addDaysISO(today, 3),
+        mastered: false
+      });
+      document.getElementById('errSource').value = '';
+      document.getElementById('errHandbook').value = '';
+      document.getElementById('errNotes').value = '';
+      saveState();
+    }
+
+    function reviewError(id, passed) {
+      const item = state.errors.find(x => x.id === id);
+      if (!item) return;
+      const today = isoDate();
+      if (passed) {
+        item.stage += 1;
+        if (item.stage === 1) item.nextReview = addDaysISO(today, 7);
+        else if (item.stage === 2) item.nextReview = addDaysISO(today, 14);
+        else { item.mastered = true; item.nextReview = null; }
+      } else {
+        item.stage = 0;
+        item.mastered = false;
+        item.nextReview = addDaysISO(today, 2);
+      }
+      saveState();
+    }
+
+    function deleteError(id) {
+      if (!confirm('Delete this error log entry?')) return;
+      state.errors = state.errors.filter(x => x.id !== id);
+      saveState();
+    }
+
+    function addMockExam(e) {
+      e.preventDefault();
+      state.mocks.unshift({
+        id: 'm_' + Date.now(),
+        name: document.getElementById('mockName').value.trim(),
+        date: document.getElementById('mockDate').value,
+        amCorrect: parseInt(document.getElementById('mockAm').value, 10),
+        pmCorrect: parseInt(document.getElementById('mockPm').value, 10),
+        hoursUsed: parseFloat(document.getElementById('mockHours').value),
+        notes: document.getElementById('mockNotes').value.trim()
+      });
+      document.getElementById('mockName').value = '';
+      document.getElementById('mockAm').value = '';
+      document.getElementById('mockPm').value = '';
+      document.getElementById('mockHours').value = '';
+      document.getElementById('mockNotes').value = '';
+      saveState();
+    }
+
+    function deleteMock(id) {
+      if (!confirm('Delete this mock exam record?')) return;
+      state.mocks = state.mocks.filter(m => m.id !== id);
+      saveState();
+    }
+
+    function saveSettings(e) {
+      e.preventDefault();
+      state.settings.startDate = document.getElementById('setStartDate').value;
+      state.settings.examDate = document.getElementById('setExamDate').value;
+      state.settings.targetHours = parseInt(document.getElementById('setTargetHours').value, 10);
+      saveState();
+      alert('Study goals updated!');
+    }
+
+    // =========================================================================
+    // RENDERING: KPIs, TABLES, STUDY PLAN, CALENDAR, ERRORS, MOCKS
+    // =========================================================================
+    function topicById(id) {
+      return TOPICS.find(t => t.id === id) || { id, domain: 'I', name: id, diff: 'Medium' };
+    }
+
+    function getDueErrors() {
+      const today = isoDate();
+      return state.errors.filter(e => !e.mastered && e.nextReview && e.nextReview <= today);
+    }
+
+    function renderAll() {
+      renderKPIs();
+      renderRecentSessions();
+      renderStudyPlan();
+      renderSyllabusMatrix();
+      renderCalendar();
+      renderErrors();
+      renderMocks();
+      renderSettingsInputs();
+      renderCharts();
+    }
+
+    function renderKPIs() {
+      const today = isoDate();
+      document.getElementById('demoBanner').classList.toggle('hidden', state.sessions.length > 0 || state.errors.length > 0);
+
+      const examMs = new Date(state.settings.examDate + 'T12:00:00') - new Date(today + 'T12:00:00');
+      const daysLeft = Math.max(0, Math.ceil(examMs / 86400000));
+      const weeksLeft = Math.max(1, daysLeft / 7);
+
+      const totalMins = state.sessions.reduce((a, s) => a + (s.durationMin || 0), 0);
+      const totalHrs = totalMins / 60;
+      const pct = Math.min(100, (totalHrs / state.settings.targetHours) * 100);
+
+      const remHrs = Math.max(0, state.settings.targetHours - totalHrs);
+      const reqWeekly = remHrs / weeksLeft;
+
+      // Hours in last 7 days
+      const sevenAgo = addDaysISO(today, -6);
+      const weekHrs = state.sessions.filter(s => s.date >= sevenAgo).reduce((a, s) => a + s.durationMin, 0) / 60;
+
+      // Accuracy & speed across sessions with problems
+      const probSess = state.sessions.filter(s => s.problemsAttempted > 0);
+      const totalAtt = probSess.reduce((a, s) => a + s.problemsAttempted, 0);
+      const totalCor = probSess.reduce((a, s) => a + s.problemsCorrect, 0);
+      const totalProbMins = probSess.reduce((a, s) => a + s.durationMin, 0);
+
+      const dueCount = getDueErrors().length;
+
+      document.getElementById('kpiDaysLeft').textContent = `${daysLeft} days`;
+      document.getElementById('kpiExamDate').textContent = `Target: ${state.settings.examDate} (${weeksLeft.toFixed(1)} wks)`;
+      document.getElementById('kpiHours').textContent = `${totalHrs.toFixed(1)}h`;
+      document.getElementById('kpiHoursBar').style.width = `${pct}%`;
+      document.getElementById('kpiHoursSub').textContent = `Goal: ${state.settings.targetHours}h (${pct.toFixed(0)}%)`;
+
+      const paceEl = document.getElementById('kpiPace');
+      paceEl.textContent = `${reqWeekly.toFixed(1)} hrs/wk`;
+      paceEl.className = `text-2xl font-bold mt-1 ${reqWeekly > 16 ? 'text-rose-400' : reqWeekly > 12 ? 'text-amber-400' : 'text-emerald-400'}`;
+      document.getElementById('kpiThisWeek').textContent = `Last 7 days: ${weekHrs.toFixed(1)}h`;
+
+      document.getElementById('kpiAccuracy').textContent = totalAtt > 0 ? `${((totalCor / totalAtt) * 100).toFixed(0)}%` : '--%';
+      document.getElementById('kpiSpeed').textContent = totalAtt > 0
+        ? `Avg: ${(totalProbMins / totalAtt).toFixed(1)} min/Q (${totalAtt} Qs)`
+        : 'Goal: ≤ 6.0 min/Q';
+
+      document.getElementById('kpiDue').textContent = dueCount;
+      const badge = document.getElementById('dueBadge');
+      badge.textContent = dueCount;
+      badge.classList.toggle('hidden', dueCount === 0);
+    }
+
+    function renderRecentSessions() {
+      const tbody = document.getElementById('recentSessionsBody');
+      if (!state.sessions.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-500">No study sessions logged yet. Start the stopwatch above!</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = state.sessions.slice(0, 15).map(s => {
+        const t = topicById(s.topicId);
+        const pace = s.problemsAttempted > 0 ? `${(s.durationMin / s.problemsAttempted).toFixed(1)} m/Q` : '—';
+        const probStr = s.problemsAttempted > 0 ? `${s.problemsCorrect}/${s.problemsAttempted} (${Math.round(100*s.problemsCorrect/s.problemsAttempted)}%)` : '—';
+        return `<tr class="hover:bg-slate-800/40">
+          <td class="py-2.5 pr-3 text-slate-300 whitespace-nowrap">${s.date}</td>
+          <td class="py-2.5 pr-3"><span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-400 font-mono mr-1">${t.id}</span>${t.name}</td>
+          <td class="py-2.5 pr-3 font-semibold text-white whitespace-nowrap">${(s.durationMin/60).toFixed(2)}h</td>
+          <td class="py-2.5 pr-3 text-slate-300 whitespace-nowrap">${probStr}</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap ${s.problemsAttempted && (s.durationMin/s.problemsAttempted) > 6 ? 'text-amber-400' : 'text-emerald-400'}">${pace}</td>
+          <td class="py-2.5 pr-3 text-slate-400 max-w-xs truncate">${escapeHTML(s.notes || '')}</td>
+          <td class="py-2.5 text-right"><button onclick="deleteSession('${s.id}')" class="text-rose-400 hover:underline">Del</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    function renderStudyPlan() {
+      const container = document.getElementById('studyPlanContainer');
+      const doneCount = state.completedWeeks.length;
+      document.getElementById('planProgressText').textContent = `${doneCount} / ${STUDY_PLAN.length} Weeks Completed`;
+      document.getElementById('planProgressBar').style.width = `${(doneCount / STUDY_PLAN.length) * 100}%`;
+
+      let html = '';
+      let lastPhase = '';
+      const today = isoDate();
+
+      STUDY_PLAN.forEach(w => {
+        if (w.phase !== lastPhase) {
+          lastPhase = w.phase;
+          html += `<h3 class="text-xs uppercase tracking-wider font-bold text-sky-400 pt-3">${w.phase}</h3>`;
+        }
+        const wkStart = addDaysISO(state.settings.startDate, (w.week - 1) * 7);
+        const wkEnd = addDaysISO(wkStart, 6);
+        const isCurrent = today >= wkStart && today <= wkEnd;
+        const isDone = state.completedWeeks.includes(w.week);
+
+        // Hours logged during this week's date window
+        const loggedHrs = state.sessions
+          .filter(s => s.date >= wkStart && s.date <= wkEnd)
+          .reduce((a, s) => a + s.durationMin, 0) / 60;
+
+        html += `<div class="bg-slate-900 border ${isCurrent ? 'border-sky-500 ring-1 ring-sky-500/40' : isDone ? 'border-emerald-800/60 opacity-80' : 'border-slate-800'} rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-3">
+            <input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleWeekComplete(${w.week})" class="mt-1 w-4 h-4 accent-emerald-500 cursor-pointer" />
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-mono font-bold text-slate-400">WK ${w.week}</span>
+                <span class="text-xs text-slate-500">${wkStart} &rarr; ${wkEnd}</span>
+                ${isCurrent ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-sky-500 text-slate-950">CURRENT WEEK</span>' : ''}
+                ${w.hard ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">HARD TOPIC</span>' : ''}
+              </div>
+              <div class="font-semibold text-white text-sm mt-1 ${isDone ? 'line-through text-slate-400' : ''}">${w.title}</div>
+              <p class="text-xs text-slate-400 mt-1">${w.focus}</p>
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${w.topics.map(tid => `<span class="px-2 py-0.5 rounded bg-slate-800 text-[11px] text-sky-300 font-mono">${tid}</span>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+            <div class="text-right">
+              <div class="text-xs font-semibold ${loggedHrs >= w.targetHrs ? 'text-emerald-400' : 'text-slate-300'}">${loggedHrs.toFixed(1)} / ${w.targetHrs}h</div>
+              <div class="text-[10px] text-slate-500">Logged / Target</div>
+            </div>
+            <button onclick="startStudyingTopic('${w.topics[0]}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 text-xs text-white transition">Start Timer &rarr;</button>
+          </div>
+        </div>`;
+      });
+      container.innerHTML = html;
+    }
+
+    function renderSyllabusMatrix() {
+      const tbody = document.getElementById('syllabusMatrixBody');
+      tbody.innerHTML = TOPICS.map(t => {
+        const sess = state.sessions.filter(s => s.topicId === t.id);
+        const hrs = sess.reduce((a, s) => a + s.durationMin, 0) / 60;
+        const pSess = sess.filter(s => s.problemsAttempted > 0);
+        const att = pSess.reduce((a, s) => a + s.problemsAttempted, 0);
+        const cor = pSess.reduce((a, s) => a + s.problemsCorrect, 0);
+        const pMin = pSess.reduce((a, s) => a + s.durationMin, 0);
+        const acc = att > 0 ? Math.round((cor / att) * 100) : null;
+        const pace = att > 0 ? (pMin / att).toFixed(1) : null;
+        const diffCls = t.diff === 'Hard' ? 'bg-rose-500/20 text-rose-300' : t.diff === 'Medium' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300';
+
+        return `<tr class="hover:bg-slate-800/40">
+          <td class="py-2.5 pr-3 font-mono font-bold text-sky-400">${t.id}</td>
+          <td class="py-2.5 pr-3">
+            <div class="font-medium text-white">${t.name}</div>
+            <div class="text-[11px] text-slate-500">${t.tip}</div>
+          </td>
+          <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${diffCls}">${t.diff}</span></td>
+          <td class="py-2.5 pr-3 font-semibold text-slate-200">${hrs.toFixed(1)}h</td>
+          <td class="py-2.5 pr-3 text-slate-300">${att}</td>
+          <td class="py-2.5 pr-3 ${acc !== null ? (acc >= 75 ? 'text-emerald-400' : 'text-amber-400') : 'text-slate-500'}">${acc !== null ? acc + '%' : '—'}</td>
+          <td class="py-2.5 pr-3 ${pace !== null ? (pace <= 6 ? 'text-emerald-400' : 'text-rose-400') : 'text-slate-500'}">${pace !== null ? pace + ' m/Q' : '—'}</td>
+          <td class="py-2.5 text-right"><button onclick="startStudyingTopic('${t.id}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-sky-600 text-white">Study</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // CALENDAR
+    // =========================================================================
+    function changeMonth(delta) {
+      calViewDate.setMonth(calViewDate.getMonth() + delta);
+      renderCalendar();
+    }
+
+    function goToday() {
+      calViewDate = new Date();
+      calSelectedISO = isoDate();
+      renderCalendar();
+    }
+
+    function selectCalendarDay(iso) {
+      calSelectedISO = iso;
+      renderCalendar();
+    }
+
+    function quickLogSelectedDate() {
+      document.getElementById('sessDate').value = calSelectedISO;
+      switchTab('dashboard');
+      document.getElementById('sessMinutes').focus();
+    }
+
+    function renderCalendar() {
+      const year = calViewDate.getFullYear();
+      const month = calViewDate.getMonth();
+      const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+      document.getElementById('calMonthTitle').textContent = `${monthNames[month]} ${year}`;
+
+      const firstDow = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const today = isoDate();
+
+      // Precompute maps
+      const hrsByDay = {};
+      state.sessions.forEach(s => { hrsByDay[s.date] = (hrsByDay[s.date] || 0) + s.durationMin / 60; });
+
+      const revByDay = {};
+      state.errors.filter(e => !e.mastered && e.nextReview).forEach(e => {
+        revByDay[e.nextReview] = (revByDay[e.nextReview] || 0) + 1;
+      });
+
+      const planStartByDay = {};
+      STUDY_PLAN.forEach(w => {
+        const ws = addDaysISO(state.settings.startDate, (w.week - 1) * 7);
+        planStartByDay[ws] = w;
+      });
+
+      let html = '';
+      for (let i = 0; i < firstDow; i++) html += `<div class="h-16 sm:h-20 rounded-lg bg-slate-950/30"></div>`;
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const h = hrsByDay[iso] || 0;
+        const rev = revByDay[iso] || 0;
+        const pwk = planStartByDay[iso];
+        const isExam = iso === state.settings.examDate;
+        const isSel = iso === calSelectedISO;
+        const isToday = iso === today;
+
+        const heatCls = h >= 2.5 ? 'bg-emerald-500/35 border-emerald-500/60' : h > 0 ? 'bg-emerald-500/15 border-emerald-700/50' : 'bg-slate-800/40 border-slate-800';
+        html += `<button onclick="selectCalendarDay('${iso}')" class="h-16 sm:h-20 rounded-lg border p-1.5 flex flex-col justify-between text-left transition ${heatCls} ${isSel ? 'ring-2 ring-sky-400' : ''} hover:border-sky-500">
+          <div class="flex items-center justify-between w-full">
+            <span class="text-xs font-semibold ${isToday ? 'text-sky-400 underline' : 'text-slate-200'}">${d}</span>
+            <div class="flex gap-1">
+              ${isExam ? '<span class="w-2 h-2 rounded-full bg-rose-500" title="Exam Date"></span>' : ''}
+              ${pwk ? '<span class="w-2 h-2 rounded-full bg-sky-400" title="Week ' + pwk.week + '"></span>' : ''}
+              ${rev ? '<span class="w-2 h-2 rounded-full bg-amber-400" title="' + rev + ' Reviews Due"></span>' : ''}
+            </div>
+          </div>
+          <div class="w-full">
+            ${isExam ? '<div class="text-[9px] font-bold text-rose-300 truncate">EXAM DAY</div>' : ''}
+            ${h > 0 ? `<div class="text-[10px] font-bold text-emerald-300">${h.toFixed(1)}h</div>` : (pwk ? `<div class="text-[9px] text-sky-300 truncate">Wk ${pwk.week}</div>` : '')}
+          </div>
+        </button>`;
+      }
+      document.getElementById('calendarGrid').innerHTML = html;
+
+      // Render Selected Day Details
+      document.getElementById('calSelectedTitle').textContent = calSelectedISO;
+      const diffDays = Math.floor((new Date(calSelectedISO + 'T12:00:00') - new Date(state.settings.startDate + 'T12:00:00')) / 86400000);
+      const wkNum = Math.floor(diffDays / 7) + 1;
+      const planWk = STUDY_PLAN.find(w => w.week === wkNum);
+      const planEl = document.getElementById('calSelectedPlan');
+      if (planWk) {
+        planEl.classList.remove('hidden');
+        planEl.innerHTML = `<div class="font-bold text-sky-300">Study Plan Week ${planWk.week}: ${planWk.title}</div><div class="text-slate-300 mt-1">${planWk.focus}</div>`;
+      } else {
+        planEl.classList.add('hidden');
+      }
+
+      const daySess = state.sessions.filter(s => s.date === calSelectedISO);
+      const dayRevs = state.errors.filter(e => !e.mastered && e.nextReview === calSelectedISO);
+      let det = '';
+      if (calSelectedISO === state.settings.examDate) {
+        det += `<div class="p-3 rounded-lg bg-rose-950/60 border border-rose-600 text-rose-200 font-bold">TARGET PE EXAM DAY!</div>`;
+      }
+      if (dayRevs.length) {
+        det += `<div><div class="font-semibold text-amber-400 mb-1">Spaced-Repetition Reviews Due (${dayRevs.length})</div>`;
+        det += dayRevs.map(r => `<div class="p-2 rounded bg-slate-800/80 mb-1 border border-amber-500/30"><span class="font-mono text-sky-400">${r.topicId}</span> ${escapeHTML(r.source)} — ${escapeHTML(r.notes)}</div>`).join('');
+        det += `</div>`;
+      }
+      if (daySess.length) {
+        det += `<div><div class="font-semibold text-emerald-400 mb-1">Sessions Logged (${daySess.reduce((a,s)=>a+s.durationMin,0)/60}h)</div>`;
+        det += daySess.map(s => `<div class="p-2 rounded bg-slate-800/80 mb-1"><span class="font-mono text-sky-400">${s.topicId}</span> &bull; <b>${(s.durationMin/60).toFixed(2)}h</b> ${s.notes ? '— ' + escapeHTML(s.notes) : ''}</div>`).join('');
+        det += `</div>`;
+      }
+      if (!daySess.length && !dayRevs.length && calSelectedISO !== state.settings.examDate) {
+        det += `<div class="text-slate-500 py-4">No study sessions or reviews scheduled on this date.</div>`;
+      }
+      document.getElementById('calSelectedDetails').innerHTML = det;
+    }
+
+    // =========================================================================
+    // ERROR LOG
+    // =========================================================================
+    function setErrorFilter(f) {
+      errorFilter = f;
+      ['due','active','mastered'].forEach(k => {
+        const el = document.getElementById(`ef-${k}`);
+        el.className = k === f
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300';
+      });
+      renderErrors();
+    }
+
+    function renderErrors() {
+      const today = isoDate();
+      const q = (document.getElementById('errSearch')?.value || '').toLowerCase();
+      let list = state.errors.filter(e => {
+        if (errorFilter === 'due') return !e.mastered && e.nextReview && e.nextReview <= today;
+        if (errorFilter === 'active') return !e.mastered;
+        return e.mastered;
+      });
+      if (q) {
+        list = list.filter(e => `${e.topicId} ${e.source} ${e.rootCause} ${e.handbookRef} ${e.notes}`.toLowerCase().includes(q));
+      }
+
+      const el = document.getElementById('errorListContainer');
+      if (!list.length) {
+        el.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-500">No items in this view. Nice work!</div>`;
+        return;
+      }
+
+      const stageNames = ['Review 1 (+3d)', 'Review 2 (+7d)', 'Final Check (+14d)', 'Mastered'];
+      el.innerHTML = list.map(e => {
+        const t = topicById(e.topicId);
+        return `<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono font-bold">${e.topicId}</span>
+              <span class="font-semibold text-white">${escapeHTML(e.source)}</span>
+              <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px]">${escapeHTML(e.rootCause)}</span>
+              <span class="text-[11px] text-amber-400">${e.mastered ? 'Mastered' : `${stageNames[e.stage]} &bull; Next: ${e.nextReview}`}</span>
+            </div>
+            <div class="text-sm text-slate-200">${escapeHTML(e.notes)}</div>
+            ${e.handbookRef ? `<div class="text-xs text-emerald-300 font-mono">Handbook Ref: ${escapeHTML(e.handbookRef)}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${!e.mastered ? `
+              <button onclick="reviewError('${e.id}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Solved ✓</button>
+              <button onclick="reviewError('${e.id}', false)" class="px-3 py-1.5 rounded-lg bg-rose-900/70 hover:bg-rose-800 text-rose-200 text-xs">Missed Again</button>
+            ` : `<button onclick="reviewError('${e.id}', false)" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">Re-Queue</button>`}
+            <button onclick="deleteError('${e.id}')" class="px-2 py-1.5 text-xs text-slate-500 hover:text-rose-400">Del</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // MOCK EXAMS
+    // =========================================================================
+    function renderMocks() {
+      const el = document.getElementById('mockListContainer');
+      if (!state.mocks.length) {
+        el.innerHTML = `<div class="md:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-500">No full-length mock exams logged yet. Plan your first 4-hr half-mock in Week 18 and full 8-hr simulations in Weeks 21 &amp; 23!</div>`;
+        return;
+      }
+      el.innerHTML = state.mocks.map(m => {
+        const total = m.amCorrect + m.pmCorrect;
+        const pct = Math.round((total / 80) * 100);
+        const passCls = pct >= 75 ? 'text-emerald-400' : pct >= 65 ? 'text-amber-400' : 'text-rose-400';
+        return `<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+          <div class="flex justify-between items-start">
+            <div>
+              <div class="font-bold text-white text-sm">${escapeHTML(m.name)}</div>
+              <div class="text-xs text-slate-400">${m.date} &bull; ${m.hoursUsed} hrs used</div>
+            </div>
+            <div class="text-right">
+              <div class="text-2xl font-bold ${passCls}">${pct}%</div>
+              <div class="text-[11px] text-slate-400">${total} / 80</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-800">
+            <div class="bg-slate-800/60 rounded p-2">AM Session: <b>${m.amCorrect}/40</b> (${Math.round(m.amCorrect/40*100)}%)</div>
+            <div class="bg-slate-800/60 rounded p-2">PM Session: <b>${m.pmCorrect}/40</b> (${Math.round(m.pmCorrect/40*100)}%)</div>
+          </div>
+          ${m.notes ? `<div class="text-xs text-slate-400">${escapeHTML(m.notes)}</div>` : ''}
+          <div class="text-right"><button onclick="deleteMock('${m.id}')" class="text-[11px] text-rose-400 hover:underline">Delete</button></div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderSettingsInputs() {
+      document.getElementById('setStartDate').value = state.settings.startDate;
+      document.getElementById('setExamDate').value = state.settings.examDate;
+      document.getElementById('setTargetHours').value = state.settings.targetHours;
+    }
+
+    // =========================================================================
+    // CHARTS (Chart.js)
+    // =========================================================================
+    function destroyChart(key) {
+      if (charts[key]) { charts[key].destroy(); delete charts[key]; }
+    }
+
+    function renderCharts() {
+      Chart.defaults.color = '#94a3b8';
+      Chart.defaults.borderColor = '#1e293b';
+
+      // 1. Exam Weight vs Study Hours %
+      destroyChart('domain');
+      const totalMins = state.sessions.reduce((a, s) => a + s.durationMin, 0) || 1;
+      const actualPcts = DOMAINS.map(d => {
+        const dMins = state.sessions.filter(s => topicById(s.topicId).domain === d.id).reduce((a, s) => a + s.durationMin, 0);
+        return Number(((dMins / totalMins) * 100).toFixed(1));
+      });
+      charts.domain = new Chart(document.getElementById('chartDomainWeight'), {
+        type: 'bar',
+        data: {
+          labels: DOMAINS.map(d => d.name.replace(/^[IV]+\.\s/, '')),
+          datasets: [
+            { label: 'Official NCEES Weight (%)', data: DOMAINS.map(d => d.weightPct), backgroundColor: 'rgba(148,163,184,0.35)', borderColor: '#94a3b8', borderWidth: 1 },
+            { label: 'Your Study Time (%)', data: actualPcts, backgroundColor: 'rgba(56,189,248,0.75)', borderColor: '#38bdf8', borderWidth: 1 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 50, title: { display: true, text: '%' } } } }
+      });
+
+      // 2. Weekly Hours vs Dynamic Target (Last 10 weeks)
+      destroyChart('weekly');
+      const today = isoDate();
+      const examMs = new Date(state.settings.examDate + 'T12:00:00') - new Date(today + 'T12:00:00');
+      const weeksLeft = Math.max(1, Math.ceil(examMs / 86400000) / 7);
+      const remHrs = Math.max(0, state.settings.targetHours - (state.sessions.reduce((a,s)=>a+s.durationMin,0)/60));
+      const reqWk = Number((remHrs / weeksLeft).toFixed(1));
+
+      const wkLabels = [], wkVals = [];
+      for (let i = 9; i >= 0; i--) {
+        const end = addDaysISO(today, -i * 7);
+        const start = addDaysISO(end, -6);
+        wkLabels.push(start.slice(5));
+        const hrs = state.sessions.filter(s => s.date >= start && s.date <= end).reduce((a, s) => a + s.durationMin, 0) / 60;
+        wkVals.push(Number(hrs.toFixed(1)));
+      }
+      charts.weekly = new Chart(document.getElementById('chartWeeklyHours'), {
+        data: {
+          labels: wkLabels,
+          datasets: [
+            { type: 'bar', label: 'Hours Logged', data: wkVals, backgroundColor: 'rgba(52,211,153,0.7)', borderRadius: 4 },
+            { type: 'line', label: `Required Pace (${reqWk}h)`, data: wkLabels.map(() => reqWk), borderColor: '#fbbf24', borderDash: [6, 4], pointRadius: 0 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Hours' } } } }
+      });
+
+      // 3. Mastery Scatter (Speed vs Accuracy)
+      destroyChart('mastery');
+      const points = [];
+      TOPICS.forEach(t => {
+        const ps = state.sessions.filter(s => s.topicId === t.id && s.problemsAttempted > 0);
+        const att = ps.reduce((a, s) => a + s.problemsAttempted, 0);
+        if (!att) return;
+        const cor = ps.reduce((a, s) => a + s.problemsCorrect, 0);
+        const min = ps.reduce((a, s) => a + s.durationMin, 0);
+        const dom = DOMAINS.find(d => d.id === t.domain);
+        points.push({ x: Number((min / att).toFixed(2)), y: Math.round((cor / att) * 100), label: `${t.id}: ${t.name}`, color: dom.color });
+      });
+
+      const targetLinesPlugin = {
+        id: 'targetLines',
+        afterDraw(chart) {
+          const { ctx, chartArea: { left, right, top, bottom }, scales: { x, y } } = chart;
+          ctx.save();
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1;
+          const x6 = x.getPixelForValue(6);
+          if (x6 >= left && x6 <= right) {
+            ctx.strokeStyle = 'rgba(244,63,94,0.7)';
+            ctx.beginPath(); ctx.moveTo(x6, top); ctx.lineTo(x6, bottom); ctx.stroke();
+          }
+          const y75 = y.getPixelForValue(75);
+          if (y75 >= top && y75 <= bottom) {
+            ctx.strokeStyle = 'rgba(52,211,153,0.7)';
+            ctx.beginPath(); ctx.moveTo(left, y75); ctx.lineTo(right, y75); ctx.stroke();
+          }
+          ctx.restore();
+        }
+      };
+
+      charts.mastery = new Chart(document.getElementById('chartMastery'), {
+        type: 'scatter',
+        data: {
+          datasets: [{
+            label: 'Topics (Hover for name)',
+            data: points,
+            backgroundColor: points.map(p => p.color),
+            pointRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            tooltip: { callbacks: { label: ctx => `${ctx.raw.label} — ${ctx.raw.x} min/Q, ${ctx.raw.y}%` } }
+          },
+          scales: {
+            x: { min: 0, suggestedMax: 10, title: { display: true, text: 'Avg Minutes / Problem (Goal ≤ 6.0)' } },
+            y: { min: 0, max: 100, title: { display: true, text: 'Accuracy % (Goal ≥ 75%)' } }
+          }
+        },
+        plugins: [targetLinesPlugin]
+      });
+
+      // 4. Burn-Up Chart
+      destroyChart('burnup');
+      const startD = new Date(state.settings.startDate + 'T12:00:00');
+      const examD = new Date(state.settings.examDate + 'T12:00:00');
+      const totalSpanDays = Math.max(7, Math.round((examD - startD) / 86400000));
+      const steps = 12;
+      const bLabels = [], idealData = [], actualData = [];
+      for (let i = 0; i <= steps; i++) {
+        const dIso = addDaysISO(state.settings.startDate, Math.round((totalSpanDays / steps) * i));
+        bLabels.push(dIso.slice(5));
+        idealData.push(Number(((state.settings.targetHours / steps) * i).toFixed(1)));
+        if (dIso <= today || i === 0) {
+          const cum = state.sessions.filter(s => s.date <= dIso).reduce((a, s) => a + s.durationMin, 0) / 60;
+          actualData.push(Number(cum.toFixed(1)));
+        } else {
+          actualData.push(null);
+        }
+      }
+      charts.burnup = new Chart(document.getElementById('chartBurnup'), {
+        type: 'line',
+        data: {
+          labels: bLabels,
+          datasets: [
+            { label: 'Ideal Pace', data: idealData, borderColor: '#64748b', borderDash: [6, 4], pointRadius: 0 },
+            { label: 'Your Cumulative Hours', data: actualData, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', fill: true, tension: 0.25 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Cumulative Hours' } } } }
+      });
+    }
+
+    // =========================================================================
+    // SUPABASE CLOUD SYNC
+    // =========================================================================
+    function getSbConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SB_CFG_KEY) || '{}');
+        return {
+          url: saved.url || DEFAULT_SUPABASE_URL,
+          key: saved.key || DEFAULT_SUPABASE_KEY
+        };
+      } catch {
+        return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
+      }
+    }
+
+    function saveSupabaseConfig() {
+      const url = document.getElementById('sbUrl').value.trim();
+      const key = document.getElementById('sbKey').value.trim();
+      localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url, key }));
+      initSupabase();
+    }
+
+    async function initSupabase() {
+      const cfg = getSbConfig();
+      document.getElementById('sbUrl').value = cfg.url;
+      document.getElementById('sbKey').value = cfg.key;
+      if (!cfg.url || !cfg.key || !window.supabase) {
+        updateSyncBadge('Local Mode', 'bg-amber-400');
+        return;
+      }
+      try {
+        supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        if (session?.user) {
+          currentUser = session.user;
+          showLoggedInUI();
+          await syncWithCloud(false);
+        } else {
+          updateSyncBadge('Cloud Ready (Sign In)', 'bg-sky-400');
+        }
+      } catch (err) {
+        setAuthMsg('Connection error: ' + err.message);
+      }
+    }
+
+    async function sbSignUp() {
+      if (!supabaseClient) return setAuthMsg('Connect your Supabase URL & Anon Key first.');
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPass').value;
+      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      if (error) return setAuthMsg(error.message);
+      if (data.session) {
+        currentUser = data.user;
+        showLoggedInUI();
+        await syncWithCloud(true);
+      } else {
+        setAuthMsg('Account created! Check your email to confirm (or disable email confirm in Supabase Auth settings).');
+      }
+    }
+
+    async function sbSignIn() {
+      if (!supabaseClient) return setAuthMsg('Connect your Supabase URL & Anon Key first.');
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPass').value;
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) return setAuthMsg(error.message);
+      currentUser = data.user;
+      setAuthMsg('');
+      showLoggedInUI();
+      await syncWithCloud(false);
+    }
+
+    async function sbSignOut() {
+      if (supabaseClient) await supabaseClient.auth.signOut();
+      currentUser = null;
+      document.getElementById('authLoggedIn').classList.add('hidden');
+      document.getElementById('authLoggedOut').classList.remove('hidden');
+      updateSyncBadge('Local Mode', 'bg-amber-400');
+    }
+
+    function showLoggedInUI() {
+      document.getElementById('authLoggedOut').classList.add('hidden');
+      document.getElementById('authLoggedIn').classList.remove('hidden');
+      document.getElementById('authUserEmail').textContent = currentUser.email;
+    }
+
+    async function syncWithCloud(forcePush = false) {
+      if (!supabaseClient || !currentUser) return;
+      updateSyncBadge('Syncing...', 'bg-sky-400 animate-pulse');
+      const { data, error } = await supabaseClient
+        .from('pe_study_data')
+        .select('data, updated_at')
+        .eq('user_id', currentUser.id)
+        .maybeSingle();
+
+      if (error) {
+        setAuthMsg('Sync error: ' + error.message);
+        updateSyncBadge('Sync Error', 'bg-rose-500');
+        return;
+      }
+
+      const localEmpty = state.sessions.length === 0 && state.errors.length === 0 && state.mocks.length === 0;
+      if (data && data.data && !forcePush && (localEmpty || new Date(data.updated_at) > new Date(state.updatedAt))) {
+        state = { ...defaultState(), ...data.data };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        renderAll();
+        updateSyncBadge('Cloud Synced', 'bg-emerald-400');
+        document.getElementById('lastSyncText').textContent = 'Pulled from cloud at ' + new Date().toLocaleTimeString();
+      } else {
+        await pushToCloud();
+      }
+    }
+
+    async function pushToCloud() {
+      if (!supabaseClient || !currentUser) return;
+      updateSyncBadge('Saving...', 'bg-sky-400');
+      const { error } = await supabaseClient
+        .from('pe_study_data')
+        .upsert({ user_id: currentUser.id, data: state, updated_at: state.updatedAt }, { onConflict: 'user_id' });
+      if (error) {
+        setAuthMsg('Save error: ' + error.message);
+        updateSyncBadge('Sync Error', 'bg-rose-500');
+      } else {
+        updateSyncBadge('Cloud Synced', 'bg-emerald-400');
+        document.getElementById('lastSyncText').textContent = 'Last synced at ' + new Date().toLocaleTimeString();
+      }
+    }
+
+    function updateSyncBadge(text, dotCls) {
+      document.getElementById('syncLabel').textContent = text;
+      document.getElementById('syncDot').className = `w-2 h-2 rounded-full ${dotCls}`;
+    }
+
+    function setAuthMsg(msg) {
+      document.getElementById('authMsg').textContent = msg;
+    }
+
+    // =========================================================================
+    // EXPORT (.ICS & JSON) + DEMO DATA
+    // =========================================================================
+    function exportICS() {
+      const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PE HVAC Study Cockpit//EN'];
+      const addEvent = (dateISO, summary, desc) => {
+        const dt = dateISO.replace(/-/g, '');
+        lines.push('BEGIN:VEVENT', `DTSTART;VALUE=DATE:${dt}`, `SUMMARY:${summary}`, `DESCRIPTION:${desc}`, 'END:VEVENT');
+      };
+      addEvent(state.settings.examDate, 'PE Mechanical HVAC & Refrigeration Exam Day!', 'Target Exam Date from PE Study Cockpit');
+      state.errors.filter(e => !e.mastered && e.nextReview).forEach(e => {
+        addEvent(e.nextReview, `PE Review [${e.topicId}]: ${e.source}`, `${e.notes} ${e.handbookRef ? '| Ref: ' + e.handbookRef : ''}`);
+      });
+      lines.push('END:VCALENDAR');
+      downloadFile('pe-hvac-reminders.ics', lines.join('\r\n'), 'text/calendar');
+    }
+
+    function exportJSON() {
+      downloadFile(`pe-hvac-backup-${isoDate()}.json`, JSON.stringify(state, null, 2), 'application/json');
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          state = { ...defaultState(), ...JSON.parse(reader.result) };
+          saveState();
+          alert('Backup restored successfully!');
+        } catch { alert('Invalid JSON file.'); }
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadFile(name, content, mime) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+      a.download = name;
+      a.click();
+    }
+
+    function loadDemoData() {
+      const today = isoDate();
+      state.settings.startDate = addDaysISO(today, -28);
+      state.settings.examDate = addDaysISO(today, 140);
+      state.completedWeeks = [1, 2, 3];
+      state.sessions = [
+        { id: 'd1', date: addDaysISO(today, -24), topicId: '1B', durationMin: 95,  problemsAttempted: 12, problemsCorrect: 8,  notes: '5,000-ft elevation psychrometrics & air density factor' },
+        { id: 'd2', date: addDaysISO(today, -21), topicId: '1C', durationMin: 120, problemsAttempted: 16, problemsCorrect: 12, notes: 'SHR protractor & adiabatic mixing problems' },
+        { id: 'd3', date: addDaysISO(today, -17), topicId: '1A', durationMin: 110, problemsAttempted: 15, problemsCorrect: 12, notes: 'Cooling load CLTD/fenestration exercises' },
+        { id: 'd4', date: addDaysISO(today, -13), topicId: '3E', durationMin: 105, problemsAttempted: 14, problemsCorrect: 9,  notes: 'Pump curves, parallel pumps & NPSHa cavitation' },
+        { id: 'd5', date: addDaysISO(today, -9),  topicId: '3A', durationMin: 85,  problemsAttempted: 12, problemsCorrect: 10, notes: 'Cooling tower approach, range & cycles of concentration' },
+        { id: 'd6', date: addDaysISO(today, -5),  topicId: '2E', durationMin: 90,  problemsAttempted: 10, problemsCorrect: 6,  notes: 'R-134a P-h diagram superheat/subcooling drills' },
+        { id: 'd7', date: addDaysISO(today, -2),  topicId: '4C', durationMin: 60,  problemsAttempted: 12, problemsCorrect: 11, notes: 'Present worth & annual payback speed drill' },
+        { id: 'd8', date: today,                  topicId: '3F', durationMin: 75,  problemsAttempted: 12, problemsCorrect: 9,  notes: 'Coupled air/water cooling coil balance' }
+      ];
+      state.errors = [
+        { id: 'e1', date: addDaysISO(today, -5), topicId: '1B', source: 'EPG Practice #14', rootCause: 'Unit Conversion / USCS', handbookRef: 'Psychrometrics — 5,000 ft chart (v = 16.0 ft³/lbm)', notes: 'Do not use 1.08×CFM×ΔT at 5,000 ft! Convert CFM to lbm/hr using specific volume.', stage: 0, nextReview: today, mastered: false },
+        { id: 'e2', date: addDaysISO(today, -4), topicId: '3E', source: 'NCEES Practice #41', rootCause: 'Conceptual Gap', handbookRef: 'Fluid Mechanics — NPSHa equation (vapor pressure head)', notes: 'Subtract vapor pressure head Pv/γ and suction friction loss; watch hot water temperature!', stage: 1, nextReview: addDaysISO(today, 3), mastered: false },
+        { id: 'e3', date: addDaysISO(today, -2), topicId: '2E', source: 'Slay the PE #22', rootCause: 'Psychrometric / Chart Reading', handbookRef: 'Refrigeration — Isentropic Compressor Efficiency', notes: 'Actual enthalpy h2a = h1 + (h2s - h1) / η_s before calculating COP.', stage: 0, nextReview: addDaysISO(today, 1), mastered: false }
+      ];
+      saveState();
+    }
+
+    function clearAllData() {
+      if (!confirm('Reset ALL sessions, errors, mocks, and settings?')) return;
+      state = defaultState();
+      saveState();
+    }
+
+    function escapeHTML(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    function populateSelects() {
+      const options = DOMAINS.map(d => {
+        const items = TOPICS.filter(t => t.domain === d.id)
+          .map(t => `<option value="${t.id}">[${t.id}] ${t.name} (${t.diff})</option>`).join('');
+        return `<optgroup label="${d.name} (${d.qRange})">${items}</optgroup>`;
+      }).join('');
+      document.getElementById('sessTopic').innerHTML = options;
+      document.getElementById('errTopic').innerHTML = options;
+      document.getElementById('sessDate').value = isoDate();
+      document.getElementById('mockDate').value = isoDate();
+    }
+
+    populateSelects();
+    loadStopwatch();
+    renderAll();
+    initSupabase();
+  </script>
+</body>
+</html>
